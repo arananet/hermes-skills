@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hermes Voice</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f0f13;
+      color: #e2e2e2;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      padding: 1rem 1.5rem;
+      border-bottom: 1px solid #2a2a38;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    header h1 { font-size: 1.1rem; font-weight: 600; }
+    header .badge {
+      font-size: 0.7rem;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      background: #2a2a38;
+      color: #9b9bbf;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid #2a2a38;
+      padding: 0 1.5rem;
+    }
+    .tab-btn {
+      background: none;
+      border: none;
+      color: #9b9bbf;
+      font-size: 0.875rem;
+      padding: 0.75rem 1rem;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .tab-btn.active {
+      color: #e2e2e2;
+      border-bottom-color: #6366f1;
+    }
+    .tab-btn:hover:not(.active) { color: #c4c4d8; }
+
+    .panel { display: none; flex: 1; flex-direction: column; padding: 1.5rem; gap: 1rem; }
+    .panel.active { display: flex; }
+
+    .controls {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: 0.5rem 1.25rem;
+      border-radius: 0.5rem;
+      border: none;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-primary { background: #6366f1; color: #fff; }
+    .btn-danger  { background: #ef4444; color: #fff; }
+    .btn-secondary { background: #2a2a38; color: #e2e2e2; }
+
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #4b4b6b; display: inline-block;
+    }
+    .status-dot.connecting { background: #f59e0b; animation: pulse 1s infinite; }
+    .status-dot.connected  { background: #22c55e; }
+    .status-dot.error      { background: #ef4444; }
+    @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:0.4 } }
+
+    .status-label { font-size: 0.8rem; color: #9b9bbf; }
+
+    .transcript-box {
+      flex: 1;
+      background: #191920;
+      border: 1px solid #2a2a38;
+      border-radius: 0.75rem;
+      padding: 1rem;
+      overflow-y: auto;
+      font-size: 0.875rem;
+      line-height: 1.6;
+      min-height: 200px;
+    }
+
+    .turn { margin-bottom: 0.75rem; }
+    .turn-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #6b6b8a;
+      margin-bottom: 0.2rem;
+    }
+    .turn.user .turn-label  { color: #818cf8; }
+    .turn.agent .turn-label { color: #34d399; }
+    .turn-text { color: #e2e2e2; }
+
+    .live-caption {
+      color: #a0a0c0;
+      font-style: italic;
+    }
+
+    .info-bar {
+      font-size: 0.75rem;
+      color: #6b6b8a;
+      display: flex;
+      gap: 1rem;
+    }
+
+    select, input[type="text"] {
+      background: #191920;
+      border: 1px solid #2a2a38;
+      color: #e2e2e2;
+      border-radius: 0.4rem;
+      padding: 0.35rem 0.6rem;
+      font-size: 0.85rem;
+    }
+    label { font-size: 0.8rem; color: #9b9bbf; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Hermes Voice</h1>
+    <span class="badge" id="mode-badge">voice</span>
+  </header>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="voice">Voice Agent</button>
+    <button class="tab-btn" data-tab="translate">Translation</button>
+    <button class="tab-btn" data-tab="transcribe">Transcription</button>
+  </div>
+
+  <!-- Voice Agent Panel -->
+  <div class="panel active" id="panel-voice">
+    <div class="controls">
+      <button class="btn-primary" id="voice-start">Start call</button>
+      <button class="btn-danger"  id="voice-stop" disabled>End call</button>
+      <span class="status-dot" id="voice-dot"></span>
+      <span class="status-label" id="voice-status">idle</span>
+    </div>
+    <div class="transcript-box" id="voice-transcript">
+      <div style="color:#4b4b6b;font-size:0.8rem;">Transcript will appear here…</div>
+    </div>
+    <div class="info-bar">
+      <span id="voice-duration">0:00</span>
+      <span id="voice-tool-count">0 tool calls</span>
+    </div>
+  </div>
+
+  <!-- Translation Panel -->
+  <div class="panel" id="panel-translate">
+    <div class="controls">
+      <label for="target-lang">Target language</label>
+      <select id="target-lang">
+        <option value="es">Spanish (es)</option>
+        <option value="fr">French (fr)</option>
+        <option value="de">German (de)</option>
+        <option value="it">Italian (it)</option>
+        <option value="pt">Portuguese (pt)</option>
+        <option value="nl">Dutch (nl)</option>
+        <option value="pl">Polish (pl)</option>
+        <option value="ru">Russian (ru)</option>
+        <option value="ja">Japanese (ja)</option>
+        <option value="ko">Korean (ko)</option>
+        <option value="zh">Chinese (zh)</option>
+        <option value="ar">Arabic (ar)</option>
+        <option value="hi">Hindi (hi)</option>
+      </select>
+      <button class="btn-primary" id="translate-start">Start translation</button>
+      <button class="btn-danger"  id="translate-stop" disabled>Stop</button>
+      <span class="status-dot" id="translate-dot"></span>
+      <span class="status-label" id="translate-status">idle</span>
+    </div>
+    <div class="transcript-box" id="translate-source">
+      <div style="color:#4b4b6b;font-size:0.8rem;">Source transcript…</div>
+    </div>
+    <div class="transcript-box" id="translate-target">
+      <div style="color:#4b4b6b;font-size:0.8rem;">Translated transcript…</div>
+    </div>
+  </div>
+
+  <!-- Transcription Panel -->
+  <div class="panel" id="panel-transcribe">
+    <div class="controls">
+      <button class="btn-primary" id="transcribe-start">Start captions</button>
+      <button class="btn-danger"  id="transcribe-stop" disabled>Stop</button>
+      <button class="btn-secondary" id="transcribe-copy">Copy</button>
+      <span class="status-dot" id="transcribe-dot"></span>
+      <span class="status-label" id="transcribe-status">idle</span>
+    </div>
+    <div class="transcript-box" id="transcribe-box">
+      <div style="color:#4b4b6b;font-size:0.8rem;">Captions will appear here…</div>
+    </div>
+  </div>
+
+  <audio id="remote-audio" autoplay></audio>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

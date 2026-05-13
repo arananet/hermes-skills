@@ -1,0 +1,82 @@
+title: "realtime-voice-2"
+slug: "realtime-voice-2"
+type: feature
+status: review
+
+author: "arananet"
+created_at: "2026-05-13"
+updated_at: "2026-05-13"
+
+description: |
+  Add OpenAI Realtime API voice capabilities to Hermes Agent via a local WebRTC/WebSocket
+  bridge server. Three modes: (1) gpt-realtime-2 speech-to-speech voice agent with Hermes
+  personality (SOUL.md), full tool dispatch, 128K context, and GPT-5-class reasoning;
+  (2) gpt-realtime-translate for live speech translation across 70+ input languages and 13
+  output languages; (3) gpt-realtime-whisper for low-latency streaming transcription with
+  controllable VAD. This is additive to Hermes's existing voice-memo pipeline — it adds
+  bidirectional live voice, not turn-based transcription. A FastAPI + aiohttp bridge
+  (bridge.py) serves the web UI, proxies SDP to OpenAI's /v1/realtime/calls, and routes
+  function-tool calls back through Hermes's tool gateway HTTP API. Session transcripts are
+  persisted to Hermes's FTS5 session store.
+
+acceptance_criteria:
+  - "Given OPENAI_API_KEY is set, when the user runs `/realtime-voice-2 talk`, then bridge.py starts, the web UI loads at http://localhost:3737/, and the voice agent responds in Hermes's personality within 3 seconds of the first utterance."
+  - "Given voice agent mode is active, when the user says a phrase that requires a Hermes tool (e.g. 'search the web for X'), then the tool call fires through the tool gateway and the model continues speaking with the result."
+  - "Given bridge.py is started with --mode translate --target-lang es, when the user speaks English, then the model responds in spoken Spanish within 1 second."
+  - "Given bridge.py is started with --mode transcribe, when the user speaks, then transcript deltas appear in the UI as they speak (not only after silence ends)."
+  - "Given a voice session ends, when the bridge exits, then a hermes_session_record JSON is emitted to stdout containing the full transcript, duration, and tool call log."
+  - "Given a voice session of more than 30 minutes is desired, when bridge.py is started with --auth-mode ephemeral, then the bridge mints an ephemeral token from /v1/realtime/client_secrets and uses it for the browser session (2-hour TTL)."
+  - "Given the user interrupts mid-response, when the model is still speaking, then the peer connection handles the interruption and the model responds to the new input."
+  - "Given the OPENAI_API_KEY is never sent to the browser, when the web UI is inspected in the network tab, then no API key appears in any browser-served file."
+
+test_plan:
+  - "Unit test: test_bridge_multipart — verify bridge.py uses aiohttp.FormData (not hand-rolled multipart) when posting SDP to /v1/realtime/calls."
+  - "Unit test: test_soul_injection — verify load_hermes_personality() reads ~/.hermes/SOUL.md, appends voice addenda, and returns a combined string; assert it falls back to empty string when SOUL.md is absent."
+  - "Unit test: test_tool_dispatch_sends_response_create — verify that after sending function_call_output, the bridge always sends a follow-up response.create event."
+  - "Unit test: test_parallel_tool_calls — verify that response.create is sent only after ALL pending tool calls have returned results (not after each individual one)."
+  - "Unit test: test_translation_mode_strips_unsupported_fields — verify bridge.py strips tools, instructions, and voice fields from the session config in translate mode."
+  - "Unit test: test_session_record_emitted — verify that on session end, a hermes_session_record JSON dict is printed to stdout with required keys: session_id, modality, model, transcript, duration_seconds."
+  - "Integration test: test_bridge_starts_on_port — start bridge.py --mode voice --port 3737 in a subprocess, hit http://localhost:3737/ and assert 200 response, then terminate."
+  - "Integration test: test_web_ui_no_api_key — serve the web UI via bridge.py and inspect all served files; assert OPENAI_API_KEY string does not appear in any response body."
+
+qa_notes: |
+  Manual QA checklist (from SKILL.md Verification section):
+  - Bridge starts without errors, prints "listening on http://localhost:<port>"
+  - Browser UI loads, microphone permission granted
+  - Voice agent: model responds in spoken English within ~2-3s
+  - Voice agent: speaks Hermes's personality (recognizable from SOUL.md)
+  - Voice agent: interrupting mid-response actually interrupts
+  - Voice agent: a Hermes tool call (e.g. "search the web for X") fires
+  - Voice agent: transcript saved to Hermes session history after end
+  - Translation: model speaks in target language, latency under 1s
+  - Transcription: text deltas appear as you speak, not only after silence
+  - Network tab shows no API key in any browser-served file
+
+out_of_scope:
+  - "Replacing Hermes's existing voice-memo transcription pipeline for messaging platforms (WhatsApp, Telegram)."
+  - "Replacing Hermes's TTS (ElevenLabs etc.) for text responses on messaging platforms."
+  - "Native mobile or desktop audio I/O — this skill targets browser WebRTC only."
+  - "Multi-participant conference translation or mixing."
+  - "Persistent session reconnect / resume after network drop."
+
+implementation_skill: null
+
+eval_plan:
+  scenarios: []
+  metrics:
+    - task_success
+    - tool_accuracy
+    - latency_ms
+
+technical_notes: |
+  - Bridge proxy pattern: API key stays server-side; browser receives answer SDP only.
+  - Use aiohttp.FormData for multipart; never hand-roll boundary (SDP contains \r\n).
+  - Model param goes inside session JSON, not as ?model= query param (causes 400).
+  - Translation sessions: never call response.create; model runs continuously.
+  - After function_call_output always send response.create to resume speech.
+  - HERMES_TOOL_GATEWAY_URL env var (default http://127.0.0.1:8765) used by bridge.
+  - Bridge binds 127.0.0.1 only; never 0.0.0.0 without explicit auth proxy.
+  - Ephemeral tokens via POST /v1/realtime/client_secrets for sessions >30 min.
+
+linked_issues: []
+linked_prs: []
